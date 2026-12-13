@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <base target="_blank">
+  <style>html,body{margin:0;padding:0;overflow:hidden;background:#0b1220;color:#e2e8f0;font-family:Inter,Arial,sans-serif} body>div{margin:0 auto}</style>
+  <!-- Native Banner Adsterra (piano gratuito, versione web / Microsoft Store), caricato in un iframe
+       della nostra pagina come in StreamTrack: lo script deve vedere il nostro dominio. -->
+  <script>
+    (function () {
+      var key = new URLSearchParams(location.search).get('k');
+      if (!/^[a-f0-9]{32}$/.test(key || '')) return;
+      var maxWidth = Math.max(560, Math.floor((window.innerHeight - 44) / 0.75 * 4));
+      document.write('<div id="container-' + key + '" style="max-width:' + maxWidth + 'px"></div>' +
+        '<script async data-cfasync="false" src="https://bancadeltempoidea.org/21/' + key + '"><\/script>');
+    })();
+  </script>
+</head>
+<body></body>
+</html>

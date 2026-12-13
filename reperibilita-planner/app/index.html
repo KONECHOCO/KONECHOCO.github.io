@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Reperibilità Planner</title>
+  <meta name="description" content="Applicazione gestionale per la reperibilità settimanale, gestione operatori, mappe interattive dei sensori per i Depositi 1, 2, 3 e 4, e guida operativa centrale ATS ATS." />
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#0b1220" />
+  <script src="js/i18n.js"></script>
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/auth.css" />
+</head>
+<body>
+
+  <!-- =========================================================
+       HEADER PRINCIPALE MM OPERATIONS
+       ========================================================= -->
+  <header class="app-header">
+    <div class="header-container">
+      <!-- Logo Ufficiale Reperibilità Planner -->
+      <div class="mm-brand-box">
+        <div class="mm-logo-text">
+          <div class="mm-logo-title">
+            <span class="mm-orange">RP</span>
+            <span class="mm-ops">planner</span>
+          </div>
+          <span class="mm-tagline">REPERIBILITÀ & SENSORI</span>
+        </div>
+        <div class="sede-piacenza-pill">
+          MAGAZZINO
+        </div>
+      </div>
+
+      <!-- Quick Shift Live Pill -->
+      <div class="live-status-pill">
+        <span class="pulse-dot"></span>
+        <span class="status-label">Reperibile Adesso:</span>
+        <span class="status-tech" id="headerTechName">Operatore 1</span>
+        <a href="tel:+393400000001" class="status-phone-btn" id="headerTechPhone">
+          📞 +39 340 000 0001
+        </a>
+      </div>
+
+      <!-- Header Quick Search & SOS -->
+      <div class="header-actions">
+        <div class="search-input-wrapper">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="globalSearchInput" placeholder="Cerca sensore (es. 101, 167, baia 49)..." autocomplete="off" />
+          <div id="searchSuggestions" class="sensor-quick-list" style="display: none; position: absolute; top: 110%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); z-index: 150; box-shadow: var(--shadow-lg);"></div>
+        </div>
+        <button class="btn-sos" onclick="window.openInterventionModal()">
+          🚨 Segnala Allarme
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       NAVIGAZIONE A SCHEDE (TABS)
+       ========================================================= -->
+  <nav class="app-nav">
+    <div class="nav-container">
+      <button class="nav-tab active" data-tab="mappa">
+        🗺️ Mappa & Ricerca Sensori
+      </button>
+      <button class="nav-tab" data-tab="turni">
+        📅 Reperibilità Settimanale
+      </button>
+      <button class="nav-tab" data-tab="operatori">
+        👥 Gestione Operatori
+      </button>
+      <button class="nav-tab" data-tab="guida">
+        📘 Guida Operativa ATS
+      </button>
+      <button class="nav-tab" data-tab="simulatore">
+        📟 Simulatore Tastiera ATS
+      </button>
+      <button class="nav-tab" data-tab="registro">
+        📝 Registro Interventi
+      </button>
+    </div>
+  </nav>
+
+  <!-- =========================================================
+       CONTENUTO PRINCIPALE DELLE SCHEDE
+       ========================================================= -->
+  <main class="main-content">
+
+    <!-- ==========================================
+         TAB 1: MAPPA SENSORI (DEPOSITI 1, 2, 3, 4)
+         ========================================== -->
+    <section id="tab-mappa" class="tab-pane active">
+      <!-- Toolbar Selezione Deposito -->
+      <div class="map-header-bar">
+        <div class="deposito-pills"></div>
+
+        <div class="map-controls-group">
+          <button class="btn-toggle-original" id="btnViewOriginalPhoto" style="position: static; display:none;">
+            📷 Vedi Scansione Originale
+          </button>
+        </div>
+      </div>
+
+      <!-- Area di Lavoro: Mappa SVG + Sidebar Dettagli -->
+      <div class="map-workspace-grid">
+        <!-- Visualizzatore SVG -->
+        <div class="map-viewer-card">
+          <div class="map-viewer-toolbar">
+            <div class="map-title-info">
+              <h3>
+                <span id="currentDepTitle">Deposito 1</span>
+                <span class="baie-tag" id="currentDepBaie">Baie 33 - 56</span>
+              </h3>
+            </div>
+
+            <!-- Filtri Tipologia Sensori -->
+            <div class="map-filter-tags">
+              <button class="filter-chip active" data-filter="all">Tutti</button>
+              <button class="filter-chip" data-filter="baia">Portoni Baie</button>
+              <button class="filter-chip" data-filter="barriera">Barriere</button>
+              <button class="filter-chip" data-filter="perimetrale">Perimetrali</button>
+              <button class="filter-chip" data-filter="volumetrico">Uffici/Infrarossi</button>
+              <button class="filter-chip" data-filter="centralina">Centraline</button>
+            </div>
+          </div>
+
+          <!-- Canvas SVG Pan & Zoom -->
+          <div class="svg-canvas-container" id="svgContainer">
+            <svg id="depositoSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+
+            <!-- Controlli Galleggianti Zoom -->
+            <div class="map-floating-zoom">
+              <button class="btn-icon" id="btnZoomIn" title="Ingrandisci (Zoom +)">➕</button>
+              <button class="btn-icon" id="btnZoomOut" title="Rimpicciolisci (Zoom -)">➖</button>
+              <button class="btn-icon" id="btnResetZoom" title="Reimposta Vista">🎯</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar Laterale Destra -->
+        <aside class="sensor-sidebar">
+          <div class="sidebar-card">
+            <h4>📍 Sensore Selezionato</h4>
+            <div id="selectedSensorBox" class="sensor-detail-box empty">
+              <span style="font-size: 2rem;">👆</span>
+              <p style="margin-top: 0.5rem; font-size: 0.85rem;">
+                Clicca su qualsiasi baia o sensore della mappa, oppure cercalo per numero.
+              </p>
+            </div>
+          </div>
+
+          <div class="sidebar-card" style="flex: 1; display: flex; flex-direction: column;">
+            <h4>📋 Elenco Sensori del Deposito</h4>
+            <div class="sensor-quick-list" id="sensorQuickList"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 2: GESTIONE TURNI REPERIBILITÀ
+         ========================================== -->
+    <section id="tab-turni" class="tab-pane">
+      <div id="shiftsContainer"></div>
+    </section>
+
+    <!-- ==========================================
+         TAB 3: GESTIONE ANAGRAFICA OPERATORI (NEW!)
+         ========================================== -->
+    <section id="tab-operatori" class="tab-pane">
+      <div id="operatorsContainer"></div>
+    </section>
+
+    <!-- ==========================================
+         TAB 4: GUIDA ATS ATS DIGITALE
+         ========================================== -->
+    <section id="tab-guida" class="tab-pane">
+      <div id="atsGuideContainer"></div>
+    </section>
+
+    <!-- ==========================================
+         TAB 5: SIMULATORE TASTIERA ATS
+         ========================================== -->
+    <section id="tab-simulatore" class="tab-pane">
+      <div class="simulator-container">
+        <div style="text-align: center; max-width: 650px;">
+          <h2 style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.4rem;">
+            📟 Simulatore Tastiera Centrale ATS
+          </h2>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">
+            Esercitati o simula la procedura di esclusione o disinserimento allarme esattamente come sul display reale della centrale magazzino Reperibilità Planner.
+          </p>
+        </div>
+
+        <!-- Modalità Guidate Rapide -->
+        <div class="sim-mode-selector">
+          <button class="btn-secondary-action" onclick="keypadSimulator.startGuidedProcedure('escludi')">
+            ⚡ Simula Esclusione Zona (Menu 10)
+          </button>
+          <button class="btn-secondary-action" onclick="keypadSimulator.startGuidedProcedure('riabilita')">
+            🔄 Simula Riabilitazione Zona (Menu 11)
+          </button>
+          <button class="btn-secondary-action" onclick="keypadSimulator.startGuidedProcedure('disinserisci')">
+            🔕 Simula Tacitazione Allarme (Tasto OFF)
+          </button>
+          <button class="btn-secondary-action" onclick="keypadSimulator.startGuidedProcedure('inserisci')">
+            🔒 Simula Inserimento Impianto (Tasto ON)
+          </button>
+        </div>
+
+        <div id="simulatorContainer"></div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 6: REGISTRO INTERVENTI
+         ========================================== -->
+    <section id="tab-registro" class="tab-pane">
+      <div id="interventionsContainer"></div>
+    </section>
+
+  </main>
+
+  <!-- =========================================================
+       MODALE: SCANSIONE ORIGINALE PLANIMETRIA CARTACEA
+       ========================================================= -->
+  <div class="modal-backdrop" id="originalPlanModal">
+    <div class="modal-dialog large">
+      <div class="modal-header">
+        <h3 id="originalPlanTitle" style="font-size: 1.1rem; font-weight: 800;">
+          Planimetria Cartacea Originale
+        </h3>
+        <button class="btn-icon" id="btnCloseOriginalModal">✖</button>
+      </div>
+      <div class="modal-body" style="text-align: center; background: #000;">
+        <img id="originalPlanImage" src="" alt="Planimetria Originale" style="max-width: 100%; max-height: 75vh; object-fit: contain; border-radius: 8px;" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary-action" onclick="document.getElementById('originalPlanModal').classList.remove('open')">
+          Chiudi
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODALE: MODIFICA / AGGIUNGI OPERATORE
+       ========================================================= -->
+  <div class="modal-backdrop" id="operatorEditModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 style="font-size: 1.15rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem;">
+          ✏️ Modifica Dati Operatore Reperibilità
+        </h3>
+        <button class="btn-icon" id="btnCloseOperatorModal">✖</button>
+      </div>
+      <form id="operatorEditForm">
+        <input type="hidden" id="editOpId" />
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="editOpName">Nome e Cognome *</label>
+            <input type="text" class="form-control" id="editOpName" placeholder="Es. Operatore 1, Operatore 2..." required />
+          </div>
+
+          <div class="form-group">
+            <label for="editOpRole">Ruolo Aziendale</label>
+            <input type="text" class="form-control" id="editOpRole" placeholder="Es. Operatore Reperibile, Responsabile Turno" required />
+          </div>
+
+          <div class="form-group">
+            <label for="editOpPhone">Numero di Cellulare (Reperibilità) *</label>
+            <input type="tel" class="form-control" id="editOpPhone" placeholder="+39 3XX XXXXXXX" required />
+          </div>
+
+          <div class="form-group">
+            <label for="editOpEmail">Indirizzo Email</label>
+            <input type="email" class="form-control" id="editOpEmail" placeholder="nome@example.com" />
+          </div>
+
+          <div class="form-group">
+            <label for="editOpColor">Colore Badge / Avatar</label>
+            <input type="color" class="form-control" id="editOpColor" value="#f97316" style="height: 44px; padding: 4px; cursor: pointer;" />
+          </div>
+
+          <div class="form-group">
+            <label for="editOpNotes">Note Operative / Presidio</label>
+            <textarea class="form-control" id="editOpNotes" rows="2" placeholder="Note su turni, orari o contatti ausiliari..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary-action" onclick="document.getElementById('operatorEditModal').classList.remove('open')">
+            Annulla
+          </button>
+          <button type="submit" class="btn-primary-action">
+            💾 Salva Modifiche
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODALE: REGISTRA NUOVO INTERVENTO DI REPERIBILITÀ
+       ========================================================= -->
+  <div class="modal-backdrop" id="interventionModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 style="font-size: 1.15rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem;">
+          📝 Registra Intervento Reperibilità
+        </h3>
+        <button class="btn-icon" id="btnCloseInterventionModal">✖</button>
+      </div>
+      <form id="interventionForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="intTechName">Operatore in Reperibilità</label>
+            <input type="text" class="form-control" id="intTechName" required />
+          </div>
+
+          <div class="form-group">
+            <label for="intDeposito">Deposito Coinvolto</label>
+            <select class="form-control" id="intDeposito" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="intSensorLabel">Sensore / Baia Scattata</label>
+            <input type="text" class="form-control" id="intSensorLabel" placeholder="Es. Sensore 101, Baia 49, Barriera 104 ALTA" required />
+          </div>
+
+          <div class="form-group">
+            <label for="intCause">Motivo Presunto Allarme</label>
+            <select class="form-control" id="intCause">
+              <option value="Falso allarme (folata di vento / condensa)">Falso allarme (folata di vento / condensa)</option>
+              <option value="Portone / Baia dimenticata aperta">Portone / Baia dimenticata aperta</option>
+              <option value="Guasto sensore / Manomissione linea">Guasto sensore / Manomissione linea</option>
+              <option value="Intrusione sospetta / Allarme reale">Intrusione sospetta / Allarme reale</option>
+              <option value="Test periodico vigilanza">Test periodico vigilanza</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="intAction">Azione Eseguita</label>
+            <input type="text" class="form-control" id="intAction" placeholder="Es. Escluso con Menu 10, Verificato TVCC, Riarmo impianto" required />
+          </div>
+
+          <div class="form-group">
+            <label for="intNotes">Note Aggiuntive</label>
+            <textarea class="form-control" id="intNotes" rows="3" placeholder="Dettagli aggiuntivi per il capoturno o la manutenzione..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary-action" onclick="document.getElementById('interventionModal').classList.remove('open')">
+            Annulla
+          </button>
+          <button type="submit" class="btn-primary-action">
+            💾 Salva nel Registro
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       SCRIPTS JAVASCRIPT
+       ========================================================= -->
+  <div id="authRoot"></div>
+  <script src="config.js"></script>
+  <script>
+    // PWA (sito e app del Microsoft Store): service worker solo nel browser, non nelle app native
+    if ('serviceWorker' in navigator && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && location.protocol === 'https:') {
+      window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    }
+  </script>
+  <script src="js/tenant-store.js"></script>
+  <script src="js/default-company.js"></script>
+  <script>
+    window.addEventListener("error", function (e) {
+      var r = document.getElementById("authRoot");
+      if (r && !window.__bootStarted) r.innerHTML = '<div class="auth-backdrop"><div class="auth-card"><h2>Errore di avvio</h2><p class="auth-sub">' + String(e.message || e).replace(/</g, "") + ' (' + String(e.filename || "").split("/").pop() + ':' + e.lineno + ')</p></div></div>';
+    });
+    setTimeout(function () {
+      var r = document.getElementById("authRoot");
+      if (r && !window.__bootStarted) r.innerHTML = '<div class="auth-backdrop"><div class="auth-card"><h2>Errore di avvio</h2><p class="auth-sub">Il modulo di accesso non si è avviato. Riavvia l app.</p></div></div>';
+    }, 5000);
+  </script>
+  <script src="js/boot.bundle.js"></script>
+
+</body>
+</html>
