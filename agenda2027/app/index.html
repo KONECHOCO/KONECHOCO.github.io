@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/agenda2027/app/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Agenda 2027: calendario, turni, ferie intelligenti, diario e promemoria in 8 lingue.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Agenda 2027">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Agenda 2027</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2B1A0E">
+  <style>html, body { background: #2B1A0E; margin: 0; }</style>
+  <script>
+    // PRO in the Microsoft Store app (Edge Digital Goods API). In a normal
+    // browser getDigitalGoodsService does not exist and PRO is not for sale.
+    window.agStore = {
+      BILLING: 'https://store.microsoft.com/billing',
+      available() { return typeof window.getDigitalGoodsService === 'function'; },
+      async service() { return window.getDigitalGoodsService(this.BILLING); },
+      /** Localized price such as "1,99 €", or '' if the add-on is not for sale. */
+      async price(sku) {
+        if (!this.available()) return '';
+        try {
+          const items = await (await this.service()).getDetails([sku]);
+          const it = items && items[0];
+          if (!it || !it.price) return '';
+          try {
+            return new Intl.NumberFormat(navigator.language, { style: 'currency', currency: it.price.currency }).format(Number(it.price.value));
+          } catch (_) { return it.price.value + ' ' + it.price.currency; }
+        } catch (e) { console.warn('Microsoft Store', e); return ''; }
+      },
+      async owned(sku) {
+        if (!this.available()) return false;
+        try {
+          const list = await (await this.service()).listPurchases();
+          return list.some((p) => p.itemId === sku);
+        } catch (e) { console.warn('Microsoft Store', e); return false; }
+      },
+      /** true if the add-on is owned after payment; false if the user cancels. */
+      async buy(sku) {
+        const methods = [{ supportedMethods: this.BILLING, data: { sku } }];
+        let request;
+        try { request = new PaymentRequest(methods); }
+        catch (_) { request = new PaymentRequest(methods, { total: { label: 'Total', amount: { currency: 'EUR', value: '0' } } }); }
+        try {
+          const response = await request.show();
+          if (response.complete) await response.complete('success');
+        } catch (e) {
+          if (e && e.name === 'AbortError') return false;
+          console.warn('Microsoft Store', e);
+          return false;
+        }
+        return this.owned(sku);
+      },
+    };
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</head>
+<body>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
