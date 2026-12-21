@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <base target="_blank">
+  <style>html,body{margin:0;padding:0;overflow:hidden;background:#0b1838;color:#e5e7eb;font-family:system-ui,Arial,sans-serif}
+    body>div{margin:0 auto}</style>
+  <!-- Adsterra Native Banner loaded inside an iframe of the Windows app (see monetization-msstore.ts):
+       a page of our own domain, so Adsterra recognises the site (same setup as StreamTrack). -->
+  <script>
+    (function () {
+      var key = new URLSearchParams(location.search).get('k');
+      if (!/^[0-9a-f]{32}$/.test(key || '')) return;
+      // Widest row where 4 images (4:3) + title fit the iframe height chosen by the app: no cropped images.
+      var maxWidth = Math.max(560, Math.floor((window.innerHeight - 44) / 0.75 * 4));
+      document.write('<div id="container-' + key + '" style="max-width:' + maxWidth + 'px"></div>' +
+        '<script async data-cfasync="false" src="https://bauval.org/21/' + key + '"><\/script>');
+    })();
+  </script>
+</head>
+<body></body>
+</html>
