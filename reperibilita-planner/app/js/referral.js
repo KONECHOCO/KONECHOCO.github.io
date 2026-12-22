@@ -7,7 +7,7 @@ configureReferral({
   api: "https://partner.ikonetsolutions.com",
   key: "2dI8R0pbIqHEoUaXxoeJr7giZbSGNgtt",
   appId: "reperibile",
-  appVersion: "1.1.0",
+  appVersion: "1.2.0",
 });
 
 export { initReferral, trackPurchase, attachAdMobListeners } from "./referral-core.js";

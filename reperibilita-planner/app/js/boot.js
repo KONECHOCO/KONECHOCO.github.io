@@ -19,6 +19,7 @@ import {
 } from "firebase/auth";
 import {
   initializeFirestore, doc, getDoc, setDoc, deleteDoc, writeBatch, collection, getDocs, serverTimestamp, Timestamp, increment,
+  runTransaction, onSnapshot,
 } from "firebase/firestore";
 import { startAds, trackAdAction, disableAds, installDebugToggle, privacyOptionsRequired, showPrivacyOptions } from "./ads.js";
 import { initReferral, canEnterCode, submitReferralCode, trackPurchase, attachAdMobListeners } from "./referral.js";
@@ -283,20 +284,76 @@ async function loadCompany(cid) {
   return { company, shared, plan };
 }
 
-function cloudBackend(cid, uid) {
+// Fusione a tre vie di liste di oggetti con "id" (turni, operatori, registro):
+// base = ultima versione letta dal cloud, local = versione modificata su questo dispositivo,
+// remote = versione attuale nel cloud. Vince la modifica locale solo per gli elementi
+// effettivamente cambiati qui; tutto il resto resta com'e' nel cloud (cosi' un dispositivo
+// con dati vecchi non riporta indietro le modifiche fatte da altri).
+function mergeById(baseJson, localJson, remoteJson) {
+  let base, local, remote;
+  try { base = JSON.parse(baseJson || "[]"); local = JSON.parse(localJson); remote = JSON.parse(remoteJson || "[]"); }
+  catch (e) { return localJson; }
+  const ok = (a) => Array.isArray(a) && a.every((x) => x && typeof x === "object" && x.id != null);
+  if (!ok(base) || !ok(local) || !ok(remote)) return localJson;
+  const map = (a) => new Map(a.map((x) => [String(x.id), x]));
+  const B = map(base), L = map(local), R = map(remote);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const out = [];
+  const ids = [...L.keys(), ...[...R.keys()].filter((id) => !L.has(id))];
+  for (const id of ids) {
+    const l = L.get(id), r = R.get(id), b = B.get(id);
+    if (l && r) out.push(b && same(l, b) ? r : l);
+    else if (l) { if (!(b && same(l, b))) out.push(l); }        // cancellato altrove: resta solo se modificato qui
+    else if (r) { if (!b || !same(r, b)) out.push(r); }         // cancellato qui: torna solo se modificato altrove
+  }
+  return JSON.stringify(out);
+}
+
+function cloudBackend(cid, uid, initial) {
   const timers = {};
+  const base = { ...(initial || {}) };   // ultima versione nota del cloud, per chiave
+  const pending = {};                    // ultimo valore locale da salvare, per chiave
+  const ref = (key) => doc(db, "companies", cid, "state", key);
+
+  async function flush(key) {
+    const local = pending[key];
+    delete pending[key];
+    try {
+      const merged = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref(key));
+        const remote = snap.exists() ? snap.data().data : null;
+        const value = remote == null ? local : mergeById(base[key], local, remote);
+        tx.set(ref(key), { data: value, updatedAt: serverTimestamp(), updatedBy: uid });
+        return value;
+      });
+      base[key] = merged;
+      if (!pending[key]) TenantStore.applyRemote(key, merged);
+    } catch (e) {
+      console.warn("salvataggio non riuscito", key, e);
+      if (e && e.code === "permission-denied" && planStatus().over && !window.__warnedOver) {
+        window.__warnedOver = true;
+        alert(t("L'azienda supera il limite di membri del piano: le modifiche non vengono salvate. Scegli un piano più grande o rimuovi dei membri dalla schermata Account."));
+      }
+    }
+  }
+
+  // Aggiornamenti in tempo reale dagli altri dispositivi dell'azienda
+  for (const key of STATE_KEYS) {
+    onSnapshot(ref(key), (snap) => {
+      if (!snap.exists() || snap.metadata.hasPendingWrites || pending[key]) return;
+      const value = snap.data().data;
+      base[key] = value;
+      TenantStore.applyRemote(key, value);
+    }, (e) => console.warn("ascolto aggiornamenti", key, e));
+  }
+
   return {
     save(key, value) { // scrittura ritardata (debounce) per non sovraccaricare Firestore
+      pending[key] = value;
       clearTimeout(timers[key]);
-      timers[key] = setTimeout(() => saveState(cid, key, value, uid).catch((e) => {
-        console.warn("salvataggio non riuscito", key, e);
-        if (e && e.code === "permission-denied" && planStatus().over && !window.__warnedOver) {
-          window.__warnedOver = true;
-          alert(t("L'azienda supera il limite di membri del piano: le modifiche non vengono salvate. Scegli un piano più grande o rimuovi dei membri dalla schermata Account."));
-        }
-      }), 600);
+      timers[key] = setTimeout(() => flush(key), 600);
     },
-    remove(key) { deleteDoc(doc(db, "companies", cid, "state", key)).catch(() => undefined); },
+    remove(key) { deleteDoc(ref(key)).catch(() => undefined); },
   };
 }
 
@@ -325,7 +382,7 @@ async function bootstrapUser(user) {
   try { loaded = await loadCompany(companyId); }
   catch (e) { return showLogin(t("Impossibile caricare i dati dell'azienda:") + " " + errText(e)); }
   window.COMPANY = loaded.company;
-  TenantStore.attach(cloudBackend(companyId, user.uid), loaded.shared);
+  TenantStore.attach(cloudBackend(companyId, user.uid, loaded.shared), loaded.shared);
   session = { user, companyId, role, plan: loaded.plan, companyName: loaded.company.company?.name || t("Azienda") };
   try { await startApp(); }
   catch (e) {
@@ -458,10 +515,23 @@ const isValidSub = (p) => SUB_TIER[p.productIdentifier] && (p.jwsRepresentation 
   && (p.isActive || (p.expirationDate && new Date(p.expirationDate) > new Date()) || (platform === "android" && p.purchaseState !== "0" && !p.expirationDate));
 const ownsProIn = (list) => (list || []).some((p) => p.productIdentifier === PRO_PRODUCT && (platform !== "android" || p.purchaseState == null || p.purchaseState === "1" || p.purchaseState === 1));
 
+// Google Play rimborsa da solo gli acquisti non confermati (acknowledge) entro 3 giorni.
+// L'auto-acknowledge di @capgo/native-purchases chiude il client di billing prima che la conferma
+// arrivi: si conferma qui esplicitamente, aspettando l'esito, dopo l'acquisto e a ogni avvio.
+async function acknowledgePending(purchases) {
+  if (platform !== "android") return;
+  for (const p of purchases || []) {
+    if (!p || String(p.purchaseState) !== "1" || p.isAcknowledged !== false || !p.purchaseToken) continue;
+    try { await NativePurchases.acknowledgePurchase({ purchaseToken: p.purchaseToken }); }
+    catch (e) { console.warn("acknowledge acquisto", e); }
+  }
+}
+
 async function refreshDevicePro() {
   try {
     if (native) {
       const { purchases } = await NativePurchases.getPurchases({ productType: "inapp" });
+      await acknowledgePending(purchases);
       deviceOwnsPro = ownsProIn(purchases);
     } else {
       deviceOwnsPro = await webStore.ownsPro(PRO_PRODUCT);
@@ -477,6 +547,7 @@ async function syncPurchases() {
   try {
     if (native) {
       const { purchases } = await NativePurchases.getPurchases({ productType: "subs" });
+      await acknowledgePending(purchases);
       const active = (purchases || []).filter(isValidSub);
       active.sort((a, b) => TIER_RANK.indexOf(SUB_TIER[b.productIdentifier]) - TIER_RANK.indexOf(SUB_TIER[a.productIdentifier])
         || new Date(b.expirationDate || 0) - new Date(a.expirationDate || 0));
@@ -582,6 +653,7 @@ async function buy(id, kind) {
       tx = kind === "subs"
         ? await NativePurchases.purchaseProduct({ productIdentifier: id, planIdentifier: id.endsWith("annual") ? "annual" : "monthly", productType: "subs" })
         : await NativePurchases.purchaseProduct({ productIdentifier: id, productType: "inapp", quantity: 1 });
+      await acknowledgePending([tx]);
     } else {
       const ok = await webStore.buy(id);
       if (!ok) { err.textContent = ""; return; }

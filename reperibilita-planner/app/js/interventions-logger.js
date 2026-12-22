@@ -8,6 +8,11 @@ class InterventionsLogger {
     this.container = document.getElementById(containerId);
     this.storageKey = "difarco_interventions_log_v1";
     this.logs = this.loadLogs();
+    window.addEventListener("tenantDataChanged", (e) => {
+      if (!e.detail || e.detail.key !== this.storageKey) return;
+      this.logs = this.loadLogs();
+      this.render();
+    });
     this.render();
   }
 

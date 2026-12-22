@@ -42,6 +42,16 @@
       cache[key] = safe;
       if (backend) backend.save(key, safe);
     },
+    // Dato arrivato dal cloud (altro dispositivo o fusione dopo un salvataggio): aggiorna la cache
+    // senza riscriverlo e avvisa i moduli, che ricaricano la loro copia in memoria.
+    applyRemote(key, value) {
+      if (!SHARED_KEYS.includes(key) || cache[key] === value) return;
+      cache[key] = value;
+      window.dispatchEvent(new CustomEvent("tenantDataChanged", { detail: { key } }));
+      if (key === "mm_operators_v1") {
+        try { window.dispatchEvent(new CustomEvent("operatorsUpdated", { detail: JSON.parse(value) })); } catch (e) { /* ignora */ }
+      }
+    },
     removeItem(key) {
       if (!SHARED_KEYS.includes(key)) return localStorage.removeItem(key);
       delete cache[key];

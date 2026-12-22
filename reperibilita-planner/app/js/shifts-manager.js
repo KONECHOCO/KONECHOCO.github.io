@@ -12,7 +12,16 @@ class ShiftsManager {
 
     this.currentUser = localStorage.getItem(this.currentUserKey) || (getStoredOperators()[0] || {}).id;
     this.filterTech = "all";
+    this.showArchive = false; // settimane gia' concluse: nascoste di default, consultabili nell'Archivio
     this.shifts = this.loadShifts();
+
+    // Turni modificati da un altro dispositivo (o fusi dopo un salvataggio): ricarica e ridisegna
+    window.addEventListener("tenantDataChanged", (e) => {
+      if (!e.detail || e.detail.key !== this.storageKey) return;
+      this.shifts = this.loadShifts();
+      this.render();
+      if (this.onShiftsChange) this.onShiftsChange(this.shifts);
+    });
 
     // Ascolta aggiornamenti anagrafica operatori
     window.addEventListener("operatorsUpdated", () => {
@@ -28,12 +37,22 @@ class ShiftsManager {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed;
+        return parsed.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
       } catch (e) {
         console.error("Errore lettura turni salvati", e);
       }
     }
-    return [...INITIAL_SHIFTS];
+    return [...INITIAL_SHIFTS].sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  }
+
+  // Data di oggi in ora locale (toISOString usa UTC: dopo mezzanotte in Italia darebbe ancora ieri)
+  todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  isPast(shift) {
+    return shift.endDate < this.todayStr();
   }
 
   saveShifts() {
@@ -53,8 +72,7 @@ class ShiftsManager {
   }
 
   getCurrentShift() {
-    const now = new Date();
-    const todayStr = now.toISOString().split("T")[0];
+    const todayStr = this.todayStr();
 
     // Cerca se oggi ricade in un turno
     const active = this.shifts.find(s => todayStr >= s.startDate && todayStr <= s.endDate);
@@ -110,6 +128,8 @@ class ShiftsManager {
     if (shift.techId === this.currentUser) {
       shift.isHighlighted = !shift.isHighlighted;
     } else {
+      const owner = this.getTech(shift.techId).name;
+      if (!confirm((window.t||(s=>s))("Questa settimana è di {nome}. Vuoi assegnarla a te? (Per scambiarla usa 🔄 Scambia)", { nome: owner }))) return;
       shift.techId = this.currentUser;
       shift.isHighlighted = true;
       shift.note = `★ Assegnato a ${this.getTech(this.currentUser).name}`;
@@ -152,12 +172,15 @@ class ShiftsManager {
     const activeTech = this.getTech(currentShift.techId);
     const allOps = getStoredOperators();
 
-    // Filter shifts
-    let displayShifts = this.shifts;
+    // Settimane concluse in Archivio, quelle in corso e future nella vista principale
+    const pastShifts = this.shifts.filter(s => this.isPast(s));
+    const upcoming = this.shifts.filter(s => !this.isPast(s));
+    const pool = this.showArchive ? [...pastShifts].reverse() : upcoming;
+    let displayShifts = pool;
     if (this.filterTech === "mine") {
-      displayShifts = this.shifts.filter(s => s.techId === this.currentUser);
+      displayShifts = pool.filter(s => s.techId === this.currentUser);
     } else if (this.filterTech !== "all") {
-      displayShifts = this.shifts.filter(s => s.techId === this.filterTech);
+      displayShifts = pool.filter(s => s.techId === this.filterTech);
     }
 
     this.container.innerHTML = `
@@ -175,11 +198,18 @@ class ShiftsManager {
         </div>
 
         <div class="shifts-filter-tabs">
+          <button class="filter-chip ${!this.showArchive ? 'active' : ''}" data-view="upcoming">
+            📅 Prossime (${upcoming.length})
+          </button>
+          <button class="filter-chip ${this.showArchive ? 'active' : ''}" data-view="archive">
+            📚 Archivio (${pastShifts.length})
+          </button>
+          <span style="width:1px;align-self:stretch;background:var(--border-color);margin:0 0.25rem;"></span>
           <button class="filter-chip ${this.filterTech === 'all' ? 'active' : ''}" data-filter="all">
-            Tutti i Turni (${this.shifts.length})
+            Tutti
           </button>
           <button class="filter-chip ${this.filterTech === 'mine' ? 'active' : ''}" data-filter="mine" style="background: ${this.filterTech === 'mine' ? 'var(--accent-orange)' : ''}">
-            ★ Le Mie Settimane (${this.shifts.filter(s => s.techId === this.currentUser).length})
+            ★ Le Mie Settimane (${pool.filter(s => s.techId === this.currentUser).length})
           </button>
           ${allOps.map(t => `
             <button class="filter-chip ${this.filterTech === t.id ? 'active' : ''}" data-filter="${t.id}">
@@ -233,12 +263,16 @@ class ShiftsManager {
         </div>
       </div>
 
+      ${this.showArchive ? `<div style="margin:0.75rem 0;font-size:0.85rem;color:#94a3b8;">📚 Archivio: settimane già concluse, dalla più recente. <button class="btn-swap-shift" data-view="upcoming">⬅ Torna alle prossime</button></div>` : ''}
+      ${displayShifts.length ? '' : `<div style="margin:1rem 0;color:#94a3b8;">Nessuna settimana da mostrare.</div>`}
+
       <!-- Griglia Turni Settimanali -->
       <div class="shifts-grid">
         ${displayShifts.map((shift) => {
           const tech = this.getTech(shift.techId);
           const isMine = shift.techId === this.currentUser;
           const isCurrent = shift.id === currentShift.id;
+          const past = this.isPast(shift);
 
           let cardClasses = ["shift-card"];
           if (isMine) cardClasses.push("highlighted-my-week");
@@ -249,7 +283,7 @@ class ShiftsManager {
               <div class="shift-card-header">
                 <span class="shift-week-tag">${shift.id}</span>
                 <span class="shift-status-badge" style="background: ${tech.color}22; color: ${tech.color}; border: 1px solid ${tech.color}44;">
-                  ${isCurrent ? '⚡ IN CORSO' : (isMine ? '★ MIA SETTIMANA' : 'PROGRAMMATO')}
+                  ${isCurrent ? '⚡ IN CORSO' : (past ? '✓ CONCLUSO' : (isMine ? '★ MIA SETTIMANA' : 'PROGRAMMATO'))}
                 </span>
               </div>
 
@@ -268,14 +302,14 @@ class ShiftsManager {
                 </div>
               </div>
 
-              <div class="shift-card-footer">
+              ${past ? '' : `<div class="shift-card-footer">
                 <button class="btn-mark-week ${isMine ? 'active' : ''}" data-action="toggle-my" data-shift-id="${shift.id}">
                   ${isMine ? '★ Tua Settimana' : '☆ Segna come mia'}
                 </button>
                 <button class="btn-swap-shift" data-action="swap" data-shift-id="${shift.id}">
                   🔄 Scambia
                 </button>
-              </div>
+              </div>`}
             </div>
           `;
         }).join("")}
@@ -304,9 +338,16 @@ class ShiftsManager {
       });
     }
 
-    this.container.querySelectorAll(".filter-chip").forEach(btn => {
+    this.container.querySelectorAll("[data-filter]").forEach(btn => {
       btn.addEventListener("click", () => {
         this.filterTech = btn.getAttribute("data-filter");
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll("[data-view]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.showArchive = btn.getAttribute("data-view") === "archive";
         this.render();
       });
     });
@@ -345,29 +386,89 @@ class ShiftsManager {
     }
   }
 
+  // Scambio vero tra due operatori: la settimana scelta passa all'altro e una settimana
+  // dell'altro passa al titolare. Le altre settimane non vengono toccate.
+  // In alternativa "Cedi" assegna solo questa settimana all'altro operatore (copertura senza restituzione).
   promptSwap(shiftId) {
     const shift = this.shifts.find(s => s.id === shiftId);
     if (!shift) return;
+    const t = window.t || (s => s);
+    const owner = this.getTech(shift.techId);
+    const others = getStoredOperators().filter(o => o.id !== shift.techId);
+    if (!others.length) { alert(t("Serve almeno un altro operatore per lo scambio.")); return; }
 
-    const allOps = getStoredOperators();
-    const availableOps = allOps.filter(t => t.id !== shift.techId);
-    const opOptions = availableOps.map(t => `${t.name}`).join(", ");
-    
-    const chosenName = prompt(
-      (window.t||(s=>s))("Con quale operatore desideri scambiare il turno del {d}?", { d: this.formatDate(shift.startDate) }) + "\n" + (window.t||(s=>s))("Opzioni") + ": " + opOptions,
-      availableOps[0]?.name || ""
-    );
+    document.getElementById("swapShiftModal")?.remove();
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop open";
+    modal.id = "swapShiftModal";
+    modal.innerHTML = `
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h3 style="font-size:1.15rem;font-weight:800;">🔄 Scambia turno</h3>
+          <button class="btn-icon" data-close>✖</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin-bottom:0.75rem;">Settimana: <strong>${this.formatDate(shift.startDate)} - ${this.formatDate(shift.endDate)}</strong> · ${owner.name}</p>
+          <div class="form-group">
+            <label for="swapTarget">Con quale operatore?</label>
+            <select class="form-control" id="swapTarget">
+              ${others.map(o => `<option value="${o.id}">${o.name}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="swapMode">Tipo di cambio</label>
+            <select class="form-control" id="swapMode">
+              <option value="swap">Scambio: in cambio prendo una sua settimana</option>
+              <option value="give">Cessione: gli cedo solo questa settimana</option>
+            </select>
+          </div>
+          <div class="form-group" id="swapWeekGroup">
+            <label for="swapWeek">Quale sua settimana prendi in cambio?</label>
+            <select class="form-control" id="swapWeek"></select>
+          </div>
+          <p id="swapSummary" style="font-size:0.85rem;color:#94a3b8;"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary-action" data-close>Annulla</button>
+          <button type="button" class="btn-primary-action" id="swapConfirm">✔ Conferma</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
 
-    if (chosenName) {
-      const targetOp = allOps.find(t => t.name.toLowerCase() === chosenName.trim().toLowerCase());
-      if (targetOp) {
-        shift.techId = targetOp.id;
-        shift.note = `Turno scambiato con ${targetOp.name}`;
+    const $ = (sel) => modal.querySelector(sel);
+    const close = () => modal.remove();
+    const fill = () => {
+      const target = this.getTech($("#swapTarget").value);
+      const mode = $("#swapMode").value;
+      const weeks = this.shifts.filter(s => s.techId === target.id && !this.isPast(s) && s.id !== shift.id);
+      $("#swapWeekGroup").style.display = mode === "swap" ? "" : "none";
+      $("#swapWeek").innerHTML = weeks.map(w => `<option value="${w.id}">${this.formatDate(w.startDate)} - ${this.formatDate(w.endDate)}</option>`).join("")
+        || `<option value="">${t("Nessuna settimana futura di {nome}", { nome: target.name })}</option>`;
+      const w = this.shifts.find(s => s.id === $("#swapWeek").value);
+      $("#swapSummary").textContent = mode === "swap"
+        ? (w ? t("{a} prende la settimana del {d1}, {b} prende quella del {d2}. Nessun'altra settimana cambia.", { a: target.name, b: owner.name, d1: this.formatDate(shift.startDate), d2: this.formatDate(w.startDate) }) : "")
+        : t("{a} prende la settimana del {d1}. Nessun'altra settimana cambia.", { a: target.name, d1: this.formatDate(shift.startDate) });
+    };
+    $("#swapTarget").addEventListener("change", fill);
+    $("#swapMode").addEventListener("change", fill);
+    $("#swapWeek").addEventListener("change", fill);
+    modal.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));
+    modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+    $("#swapConfirm").addEventListener("click", () => {
+      const target = this.getTech($("#swapTarget").value);
+      if ($("#swapMode").value === "swap") {
+        const otherId = $("#swapWeek").value;
+        if (!otherId) { alert(t("Scegli una settimana da prendere in cambio, oppure usa la cessione.")); return; }
+        close();
+        this.swapShifts(shift.id, otherId);
+      } else {
+        shift.note = `Ceduto da ${owner.name}`;
+        shift.techId = target.id;
+        close();
         this.saveShifts();
         this.render();
-      } else {
-        alert((window.t||(s=>s))("Operatore non trovato. Riprova indicando uno tra:") + " " + opOptions);
       }
-    }
+    });
+    fill();
   }
 }
