@@ -47,3 +47,7 @@ body { padding-bottom: var(--ad-banner-h, 0px); }
 .ads-debug { position: fixed; left: 8px; right: 8px; top: 60px; z-index: 20000; background: rgba(2,6,23,.95); color: #a7f3d0; border: 1px solid #10b981; border-radius: 10px; padding: 8px; font: 11px/1.35 monospace; max-height: 60vh; overflow: auto; }
 .ads-debug button { float: right; background: none; border: 0; color: #fff; }
 .ads-debug pre { white-space: pre-wrap; margin: 6px 0 0; }
+/* Avviso salvataggio non riuscito (sempre visibile in alto) */
+.save-problem-bar { position: fixed; top: env(safe-area-inset-top, 0); left: 0; right: 0; z-index: 10000; box-shadow: 0 4px 12px rgba(0,0,0,.4); padding: 10px 14px; font-size: .85rem; font-weight: 700; text-align: center; line-height: 1.35; }
+.save-problem-bar.error { background: #b91c1c; color: #fff; }
+.save-problem-bar.warn { background: #f59e0b; color: #1f2937; }

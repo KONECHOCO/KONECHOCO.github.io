@@ -309,14 +309,38 @@ function mergeById(baseJson, localJson, remoteJson) {
   return JSON.stringify(out);
 }
 
+// Avviso ben visibile quando le modifiche non arrivano nel cloud (prima i rifiuti erano silenziosi:
+// le modifiche sparivano alla riapertura dell'app).
+function saveProblem(kind) {
+  let bar = document.getElementById("saveProblemBar");
+  if (!kind) { if (bar) bar.remove(); return; }
+  const msg = {
+    denied: t("Modifiche NON salvate: il cloud ha rifiutato il salvataggio. Le modifiche fatte ora andranno perse alla riapertura dell'app. Avvisa l'amministratore."),
+    over: t("L'azienda supera il limite di membri del piano: le modifiche non vengono salvate. Scegli un piano più grande o rimuovi dei membri dalla schermata Account."),
+    offline: t("Modifiche non ancora salvate: nessuna connessione. Riprovo automaticamente, non chiudere l'app."),
+  }[kind];
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "saveProblemBar";
+    bar.setAttribute("role", "alert");
+    document.body.prepend(bar);
+  }
+  bar.className = "save-problem-bar " + (kind === "offline" ? "warn" : "error");
+  bar.textContent = "⚠️ " + msg;
+}
+window.__saveProblem = saveProblem; // usato solo per prove manuali dalla console
+
 function cloudBackend(cid, uid, initial) {
   const timers = {};
   const base = { ...(initial || {}) };   // ultima versione nota del cloud, per chiave
   const pending = {};                    // ultimo valore locale da salvare, per chiave
   const ref = (key) => doc(db, "companies", cid, "state", key);
 
+  const failed = {}; // chiavi il cui ultimo salvataggio non e' riuscito
+  const retryTimers = {};
   async function flush(key) {
     const local = pending[key];
+    if (local == null) return;
     delete pending[key];
     try {
       const merged = await runTransaction(db, async (tx) => {
@@ -327,15 +351,25 @@ function cloudBackend(cid, uid, initial) {
         return value;
       });
       base[key] = merged;
+      delete failed[key];
+      if (!Object.keys(failed).length) saveProblem(null);
       if (!pending[key]) TenantStore.applyRemote(key, merged);
     } catch (e) {
       console.warn("salvataggio non riuscito", key, e);
-      if (e && e.code === "permission-denied" && planStatus().over && !window.__warnedOver) {
-        window.__warnedOver = true;
-        alert(t("L'azienda supera il limite di membri del piano: le modifiche non vengono salvate. Scegli un piano più grande o rimuovi dei membri dalla schermata Account."));
+      failed[key] = true;
+      if (e && e.code === "permission-denied") {
+        // rifiuto definitivo: le modifiche restano solo su questo dispositivo finche' non si risolve
+        saveProblem(planStatus().over ? "over" : "denied");
+      } else {
+        // rete assente o servizio non raggiungibile: si riprova da soli
+        if (pending[key] == null) pending[key] = local;
+        saveProblem("offline");
+        clearTimeout(retryTimers[key]);
+        retryTimers[key] = setTimeout(() => flush(key), 15000);
       }
     }
   }
+  window.addEventListener("online", () => { for (const k of Object.keys(pending)) flush(k); });
 
   // Aggiornamenti in tempo reale dagli altri dispositivi dell'azienda
   for (const key of STATE_KEYS) {
